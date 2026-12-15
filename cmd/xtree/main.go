@@ -24,7 +24,6 @@ type node struct {
 
 	path  string
 	depth int
-	keep  bool
 }
 
 func main() {
@@ -37,8 +36,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	top := flags.Int("top", 0, "show only the `N` largest files/folders in the whole tree (0 = all)")
 	depth := flags.Int("depth", 0, "show at most `N` levels below the root (0 = unlimited)")
 	asJSON := flags.Bool("json", false, "print the tree as JSON, with sizes in bytes")
+	web := flags.Bool("serve", false, "start a local web server that visualizes the tree")
+	port := flags.Int("port", 8787, "port for --serve (0 = pick a free one)")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: xtree [--top N] [--depth N] [--json] [path]")
+		fmt.Fprintln(stderr, "usage: xtree [--top N] [--depth N] [--json] [path]\n       xtree --serve [--port N] [path]")
 		flags.PrintDefaults()
 	}
 
@@ -66,6 +67,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	root := "."
 	if len(paths) == 1 {
 		root = paths[0]
+	}
+
+	if *web {
+		return serve(root, *port, stdout, stderr)
 	}
 
 	info, err := os.Stat(root)
@@ -159,22 +164,43 @@ func limitDepth(n *node, max int) {
 	}
 }
 
-// limitTop keeps only the top largest entries below the root. A folder is
-// never smaller than anything inside it, and ties go to the shallower entry,
-// so every kept entry's parents are kept too.
+// limitTop keeps only the top largest entries below the root.
 func limitTop(root *node, top int) {
 	if top == 0 {
 		return
 	}
+	keep := topSet(root, top, 0)
+	var prune func(*node)
+	prune = func(n *node) {
+		kept := n.Children[:0]
+		for _, c := range n.Children {
+			if keep[c] {
+				prune(c)
+				kept = append(kept, c)
+			}
+		}
+		n.Children = kept
+	}
+	prune(root)
+}
+
+// topSet returns the top largest entries below root, looking at most
+// maxDepth levels down (0 = unlimited). A folder is never smaller than
+// anything inside it, and ties go to the shallower entry, so every entry in
+// the set has its parents in the set too.
+func topSet(root *node, top, maxDepth int) map[*node]bool {
 	var all []*node
-	var collect func(*node)
-	collect = func(n *node) {
+	var collect func(n *node, level int)
+	collect = func(n *node, level int) {
+		if maxDepth > 0 && level >= maxDepth {
+			return
+		}
 		for _, c := range n.Children {
 			all = append(all, c)
-			collect(c)
+			collect(c, level+1)
 		}
 	}
-	collect(root)
+	collect(root, 0)
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i], all[j]
 		if a.Size != b.Size {
@@ -188,21 +214,11 @@ func limitTop(root *node, top int) {
 	if len(all) > top {
 		all = all[:top]
 	}
+	keep := make(map[*node]bool, len(all))
 	for _, n := range all {
-		n.keep = true
+		keep[n] = true
 	}
-	var prune func(*node)
-	prune = func(n *node) {
-		kept := n.Children[:0]
-		for _, c := range n.Children {
-			if c.keep {
-				prune(c)
-				kept = append(kept, c)
-			}
-		}
-		n.Children = kept
-	}
-	prune(root)
+	return keep
 }
 
 func render(w io.Writer, root *node) {

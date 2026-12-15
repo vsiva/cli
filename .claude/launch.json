@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "xtree",
+      "runtimeExecutable": "go",
+      "runtimeArgs": ["run", "./cmd/xtree", "--serve", "--port", "8787", "."],
+      "port": 8787
+    }
+  ]
+}

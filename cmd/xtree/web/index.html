@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xtree</title>
+<style>
+:root {
+  --bg: #ffffff; --panel: #f5f6f8; --line: #d7dce3; --text: #1a2028; --dim: #5b6675;
+  --glyph: #8b95a3; --dir: #1d5fb4; --file: #8a5a00; --track: #e9ecf0;
+  --dir-bar: #3b82d6; --file-bar: #d39a2e; --more-bar: #a9b2be;
+  --dir-fill: #cfe2f9; --dir-ink: #0b3a70; --file-fill: #f8e1b4; --file-ink: #5a3a05;
+  --more-fill: #eceff3; --box: #f5f6f8; --box-line: #b9c1cc; --hover: #1a2028;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg: #0f1318; --panel: #171c23; --line: #262d37; --text: #e6eaf0; --dim: #9aa5b4;
+  --glyph: #6b7686; --dir: #7ab8ff; --file: #f2b866; --track: #1d232c;
+  --dir-bar: #3b82d6; --file-bar: #c98a2b; --more-bar: #4a5564;
+  --dir-fill: #1f4e85; --dir-ink: #d6e8ff; --file-fill: #7a4f12; --file-ink: #ffe2b0;
+  --more-fill: #1d232c; --box: #171c23; --box-line: #364150; --hover: #ffffff;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.btn, input { padding: 5px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.btn:hover { border-color: var(--dim); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.mark { font: 600 16px var(--mono); color: var(--dir); }
+.grow { margin-left: auto; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+label { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+input[type="number"] { width: 64px; }
+.seg { display: flex; }
+.seg button { padding: 5px 12px; background: var(--panel); border: 1px solid var(--line); margin-left: -1px; }
+.seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 4px 4px 0; }
+.seg button[aria-pressed="true"] { background: var(--dir); border-color: var(--dir); color: var(--bg); }
+#bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 8px 16px; color: var(--dim); }
+#crumbs { font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; }
+#crumbs button { background: none; border: 0; padding: 0; color: var(--dir); }
+#crumbs button:hover { text-decoration: underline; }
+#total { font-family: var(--mono); color: var(--text); }
+.legend { display: flex; gap: 14px; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border: 1px solid var(--box-line); }
+main { flex: 1; min-height: 240px; margin: 0 16px; overflow: auto; position: relative; }
+.msg { padding: 32px 0; color: var(--dim); }
+.err { color: #c4321c; }
+footer { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 10px 16px 14px; padding: 8px 12px; min-height: 36px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font: 12px var(--mono); }
+#hpath { min-width: 0; overflow-wrap: anywhere; }
+#hsize { margin-left: auto; color: var(--file); }
+
+/* tree view */
+.row, .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 240px) 64px 56px; gap: 16px; align-items: center;
+  width: 100%; min-height: 26px; padding: 0 4px; background: none; border: 0; text-align: left; }
+.head { position: sticky; top: 0; z-index: 1; background: var(--bg); color: var(--dim); font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.06em; border-bottom: 1px solid var(--line); cursor: default; }
+.row:hover { background: var(--panel); }
+.row .nm { font-family: var(--mono); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.row .g { color: var(--glyph); }
+.row .dir { color: var(--dir); } .row .file { color: var(--file); } .row .more { color: var(--dim); }
+.track { height: 8px; background: var(--track); border-radius: 2px; }
+.track i { display: block; height: 8px; min-width: 1px; border-radius: 2px; }
+.num { text-align: right; font-family: var(--mono); }
+.pct { color: var(--dim); font-size: 12px; }
+
+/* treemap and icicle */
+.chart { position: relative; width: 100%; height: 100%; overflow: hidden; font: 11px/14px var(--mono); }
+.cell { position: absolute; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 1px 4px; }
+.cell.dir { background: var(--dir-fill); color: var(--dir-ink); cursor: pointer; }
+.cell.file { background: var(--file-fill); color: var(--file-ink); }
+.cell.more { background: var(--more-fill); color: var(--dim); }
+.cell.box { background: var(--box); border: 1px solid var(--box-line); padding: 0; cursor: pointer; }
+.cell.box > .lab { height: 15px; padding: 0 4px; color: var(--dir); overflow: hidden; text-overflow: ellipsis; }
+.cell:not(.box):hover, .cell.box:hover:not(:has(.cell:hover)) { outline: 2px solid var(--hover); outline-offset: -2px; }
+
+/* folder picker */
+dialog { width: min(560px, 92vw); padding: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+dialog form { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+dialog h2 { margin: 0; font-size: 15px; }
+.pathrow { display: flex; gap: 8px; }
+.pathrow input { flex: 1; min-width: 0; font-family: var(--mono); }
+#dlist { height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+#dlist button { display: block; width: 100%; padding: 6px 10px; background: none; border: 0; text-align: left; font-family: var(--mono); }
+#dlist button:hover { background: var(--panel); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.primary { background: var(--dir); border-color: var(--dir); color: var(--bg); }
+button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">xtree</div>
+  <button class="btn" id="pick" type="button">Change folder…</button>
+  <div class="ctl grow">
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" data-view="tree">Tree</button>
+      <button type="button" data-view="treemap">Treemap</button>
+      <button type="button" data-view="icicle">Icicle</button>
+    </div>
+    <label title="Show only the N largest files and folders, like --top">Top <input id="top" type="number" min="1" placeholder="all"></label>
+    <label title="How many levels the treemap and icicle draw">Depth <input id="depth" type="number" min="1" max="12" value="5"></label>
+    <button class="btn" id="rescan" type="button">Rescan</button>
+    <button class="btn" id="theme" type="button">Dark theme</button>
+  </div>
+</header>
+<div id="bar">
+  <div id="crumbs"></div>
+  <div id="total"></div>
+  <div class="legend grow">
+    <span><i style="background: var(--dir-fill)"></i>Folder</span>
+    <span><i style="background: var(--file-fill)"></i>File</span>
+    <span><i style="background: var(--more-fill)"></i>Smaller items, grouped</span>
+  </div>
+</div>
+<main id="main"></main>
+<footer><div id="hpath">Hover over an item to see its full path.</div><div id="hsize"></div></footer>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <h2>Choose a folder</h2>
+    <div class="pathrow">
+      <input id="dpath" aria-label="Folder path" spellcheck="false">
+      <button class="btn" id="dgo" type="button">Go</button>
+      <button class="btn" id="dhome" type="button">Home</button>
+    </div>
+    <div id="dlist"></div>
+    <div class="msg err" id="derr" style="padding: 0"></div>
+    <div class="actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" id="duse" type="button">Use this folder</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'style') e.style.cssText = v; else if (k === 'class') e.className = v; else e.setAttribute(k, v);
+  }
+  e.append(...kids);
+  return e;
+}
+
+// Same format as the CLI: 573B, 7.6K, 3.7M, 9.3G.
+function human(n) {
+  if (n < 1024) return n + 'B';
+  const units = 'KMGTPE';
+  let v = n;
+  for (let i = 0; i < units.length; i++) {
+    v /= 1024;
+    if (v < 9.95) return v.toFixed(1) + units[i];
+    if (v < 1023.5 || i === units.length - 1) return Math.round(v) + units[i];
+  }
+}
+function pct(part, whole) {
+  if (!whole) return '';
+  const p = part / whole * 100;
+  return p > 0 && p < 0.1 ? '<0.1%' : p.toFixed(1) + '%';
+}
+const join = (dir, name) => (dir.endsWith('/') ? dir + name : dir + '/' + name);
+const kind = (n) => (n.type === 'dir' ? 'dir' : n.type === 'more' ? 'more' : 'file');
+
+async function api(url, params) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params || {})) if (v !== '' && v != null) q.set(k, v);
+  const r = await fetch(url + '?' + q);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const memo = new Map();
+function fetchTree(params) {
+  const key = JSON.stringify(params);
+  if (!memo.has(key)) {
+    memo.set(key, api('/api/tree', params).then((j) => j.tree).catch((e) => { memo.delete(key); throw e; }));
+  }
+  return memo.get(key);
+}
+
+const S = {
+  root: '', focus: '', data: null, seq: 0, open: new Set(),
+  view: localStorage.getItem('xtree.view') || 'tree',
+  top: '', depth: 5,
+};
+let hits = [];
+
+async function load() {
+  const seq = ++S.seq;
+  drawCrumbs();
+  $('#total').textContent = '';
+  main.replaceChildren(el('div', { class: 'msg' }, 'Scanning ' + S.focus + ' …'));
+  let params;
+  if (S.top) params = S.view === 'tree' ? { path: S.focus, top: S.top } : { path: S.focus, top: S.top, depth: S.depth };
+  else if (S.view === 'tree') params = { path: S.focus, depth: 1, limit: 500 };
+  else params = { path: S.focus, depth: S.depth, limit: 40, minfrac: 0.001 };
+  try {
+    const data = await fetchTree(params);
+    if (seq !== S.seq) return;
+    S.data = data;
+    if (S.top && S.view === 'tree') {
+      S.open = new Set();
+      (function openAll(n, p) { S.open.add(p); (n.children || []).forEach((c) => openAll(c, join(p, c.name))); })(data, S.focus);
+    } else if (!S.open.has(S.focus)) {
+      S.open = new Set([S.focus]);
+    }
+    $('#total').textContent = human(data.size) + ' total';
+    draw();
+  } catch (e) {
+    if (seq === S.seq) main.replaceChildren(el('div', { class: 'msg err' }, e.message));
+  }
+}
+
+function draw() {
+  if (!S.data) return;
+  hits = [];
+  if (S.view === 'tree') drawTree(); else if (S.view === 'treemap') drawTreemap(); else drawIcicle();
+}
+
+function drawCrumbs() {
+  const c = $('#crumbs');
+  c.replaceChildren();
+  let p = S.root;
+  const add = (label, path) => {
+    const b = el('button', { type: 'button' }, label);
+    b.onclick = () => setFocus(path);
+    c.append(b);
+  };
+  add(S.root, S.root);
+  for (const part of S.focus.slice(S.root.length).split('/').filter(Boolean)) {
+    p = join(p, part);
+    c.append(' / ');
+    add(part, p);
+  }
+}
+
+function setFocus(path) {
+  if (path === S.focus) return;
+  S.focus = path;
+  load();
+}
+
+/* ---------- tree ---------- */
+
+function drawTree() {
+  const total = S.data.size;
+  const scroll = main.scrollTop;
+  const frag = document.createDocumentFragment();
+  frag.append(el('div', { class: 'head' }, el('div', {}, 'Name'), el('div', {}, 'Share of total'),
+    el('div', { class: 'num' }, 'Size'), el('div', { class: 'num' }, '%')));
+  const addRow = (n, path, prefix, label) => {
+    const k = kind(n);
+    const expandable = k === 'dir' && (n.more || (n.children && n.children.length));
+    const caret = !expandable ? '  ' : S.open.has(path) ? '▾ ' : '▸ ';
+    const row = el(expandable ? 'button' : 'div', { class: 'row', 'data-i': hits.push({ n, path }) - 1 },
+      el('div', { class: 'nm' }, el('span', { class: 'g' }, prefix + caret), el('span', { class: k }, label)),
+      el('div', { class: 'track' }, el('i', { style: `width: ${total ? n.size / total * 100 : 0}%; background: var(--${k}-bar)` })),
+      el('div', { class: 'num' }, human(n.size)),
+      el('div', { class: 'num pct' }, pct(n.size, total)));
+    if (expandable) { row.type = 'button'; row.setAttribute('aria-expanded', S.open.has(path)); }
+    frag.append(row);
+  };
+  const walk = (n, path, prefix) => {
+    const kids = n.children || [];
+    kids.forEach((c, i) => {
+      const last = i === kids.length - 1;
+      const cp = c.type === 'more' ? null : join(path, c.name);
+      addRow(c, cp, prefix + (last ? '└── ' : '├── '), c.type === 'more' ? '… ' + c.name : c.name);
+      if (cp && S.open.has(cp)) walk(c, cp, prefix + (last ? '    ' : '│   '));
+    });
+  };
+  addRow(S.data, S.focus, '', S.focus);
+  if (S.open.has(S.focus)) walk(S.data, S.focus, '');
+  main.replaceChildren(frag);
+  main.scrollTop = scroll;
+}
+
+async function toggle(hit) {
+  const { n, path } = hit;
+  if (S.open.has(path)) {
+    S.open.delete(path);
+  } else {
+    if (!n.children && n.more) {
+      const t = await fetchTree({ path, depth: 1, limit: 500 });
+      n.children = t.children || [];
+      n.more = false;
+    }
+    S.open.add(path);
+  }
+  hits = [];
+  drawTree();
+}
+
+/* ---------- treemap and icicle ---------- */
+
+// Children to draw for a folder, largest first. Whatever the server left
+// out (deeper levels, entries outside --top) becomes one grouped block so
+// areas still add up to the folder's size.
+function chartKids(n) {
+  if (n.type !== 'dir') return [];
+  let kids = (n.children || []).filter((c) => c.size > 0);
+  if (!kids.length) return kids;
+  const rest = n.size - kids.reduce((a, c) => a + c.size, 0);
+  if (rest > n.size * 0.002) kids = kids.concat([{ name: 'everything else', type: 'more', size: rest }]);
+  return kids.slice().sort((a, b) => b.size - a.size);
+}
+
+// Squarified treemap: lays nodes (largest first) into the rectangle so the
+// cells stay as close to square as possible.
+function squarify(nodes, x, y, w, h, out) {
+  let total = nodes.reduce((a, c) => a + c.size, 0);
+  let i = 0;
+  while (i < nodes.length && w > 0 && h > 0) {
+    const scale = (w * h) / total;
+    const short = Math.min(w, h);
+    let sum = 0, best = Infinity, j = i, first = 0;
+    while (j < nodes.length) {
+      const a = nodes[j].size * scale;
+      if (j === i) first = a;
+      const s = sum + a;
+      const worst = Math.max((short * short * first) / (s * s), (s * s) / (short * short * a));
+      if (worst > best) break;
+      best = worst; sum = s; j++;
+    }
+    const thick = sum / short;
+    let off = 0;
+    for (let k = i; k < j; k++) {
+      const len = (nodes[k].size * scale) / thick;
+      if (w >= h) out.push([nodes[k], x, y + off, thick, len]); else out.push([nodes[k], x + off, y, len, thick]);
+      off += len;
+      total -= nodes[k].size;
+    }
+    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    i = j;
+  }
+}
+
+function cell(n, path, cls, x, y, w, h) {
+  const d = el('div', { class: 'cell ' + cls, 'data-i': hits.push({ n, path }) - 1 });
+  d.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+  return d;
+}
+
+function drawTreemap() {
+  const chart = el('div', { class: 'chart' });
+  const put = (parent, n, path, x, y, w, h) => {
+    w -= 1; h -= 1;
+    if (w < 2 || h < 2) return;
+    const kids = chartKids(n);
+    if (kids.length && w >= 48 && h >= 36) {
+      const d = cell(n, path, 'box', x, y, w, h);
+      d.append(el('div', { class: 'lab' }, n.name + ' · ' + human(n.size)));
+      const out = [];
+      squarify(kids, 1, 16, w - 4, h - 19, out);
+      for (const [c, cx, cy, cw, ch] of out) put(d, c, c.type === 'more' ? null : join(path, c.name), cx, cy, cw, ch);
+      parent.append(d);
+      return;
+    }
+    const d = cell(n, path, kind(n), x, y, w, h);
+    if (w >= 40 && h >= 14) {
+      d.append(n.name);
+      if (h >= 30) d.append(el('br'), human(n.size));
+    } else {
+      d.style.padding = '0';
+    }
+    parent.append(d);
+  };
+  main.replaceChildren(chart);
+  put(chart, S.data, S.focus, 0, 0, chart.clientWidth, chart.clientHeight);
+}
+
+function drawIcicle() {
+  const chart = el('div', { class: 'chart' });
+  main.replaceChildren(chart);
+  const W = chart.clientWidth, H = chart.clientHeight;
+  let levels = 0;
+  (function measure(n, d) { levels = Math.max(levels, d); chartKids(n).forEach((c) => measure(c, d + 1)); })(S.data, 0);
+  const colW = W / (levels + 1);
+  const put = (n, path, depth, y, h) => {
+    const kids = chartKids(n);
+    const x = depth * colW;
+    const d = cell(n, path, kind(n), x, y, (kids.length ? colW : W - x) - 1, Math.max(h - (h >= 4 ? 1 : 0.5), 1));
+    if (h >= 14) d.append(n.name + ' · ' + human(n.size)); else d.style.padding = '0';
+    chart.append(d);
+    let off = y;
+    for (const c of kids) {
+      const ch = h * c.size / n.size;
+      if (ch >= 1.5) put(c, c.type === 'more' ? null : join(path, c.name), depth + 1, off, ch);
+      off += ch;
+    }
+  };
+  put(S.data, S.focus, 0, 0, H);
+}
+
+/* ---------- events ---------- */
+
+const hitOf = (e) => { const t = e.target.closest('[data-i]'); return t ? hits[t.dataset.i] : null; };
+
+main.addEventListener('mouseover', (e) => {
+  const hit = hitOf(e);
+  if (!hit) return;
+  const grouped = hit.n.type === 'more';
+  $('#hpath').textContent = grouped ? (hit.n.count ? hit.n.count + ' smaller items, grouped' : 'Everything else in this folder') : hit.path;
+  $('#hsize').textContent = human(hit.n.size) + ' · ' + pct(hit.n.size, S.data.size) + ' of ' + (S.focus === S.root ? 'total' : 'this view');
+});
+main.addEventListener('click', (e) => {
+  const hit = hitOf(e);
+  if (!hit || hit.n.type !== 'dir') return;
+  if (S.view === 'tree') { if (e.target.closest('button.row')) toggle(hit); } else setFocus(hit.path);
+});
+
+function setView(v) {
+  S.view = v;
+  localStorage.setItem('xtree.view', v);
+  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === v));
+}
+document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { setView(b.dataset.view); load(); }; });
+
+$('#top').onchange = (e) => { S.top = e.target.value > 0 ? String(Math.floor(e.target.value)) : ''; load(); };
+$('#depth').onchange = (e) => { S.depth = Math.min(Math.max(Math.floor(e.target.value) || 5, 1), 12); e.target.value = S.depth; load(); };
+$('#rescan').onclick = async () => {
+  memo.clear();
+  main.replaceChildren(el('div', { class: 'msg' }, 'Scanning ' + S.root + ' …'));
+  try { await api('/api/tree', { path: S.root, depth: 1, limit: 1, refresh: 1 }); } catch (e) { /* load reports it */ }
+  S.open = new Set();
+  load();
+};
+
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('xtree.theme', t);
+  $('#theme').textContent = t === 'dark' ? 'Light theme' : 'Dark theme';
+}
+$('#theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+let raf = 0;
+window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (S.view !== 'tree') draw(); }); });
+
+/* ---------- folder picker ---------- */
+
+const dlg = $('#dlg');
+let picked = '';
+async function browse(path) {
+  $('#derr').textContent = '';
+  $('#duse').disabled = true; // until the list shows the folder being picked
+  try {
+    const j = await api('/api/dirs', { path });
+    picked = j.path;
+    $('#dpath').value = j.path;
+    const list = $('#dlist');
+    list.replaceChildren();
+    const add = (label, target) => { const b = el('button', { type: 'button' }, label); b.onclick = () => browse(target); list.append(b); };
+    if (j.parent !== j.path) add('..', j.parent);
+    j.dirs.forEach((d) => add(d, join(j.path, d)));
+    if (!j.dirs.length) list.append(el('div', { class: 'msg', style: 'padding: 10px' }, 'No folders inside this one.'));
+    list.scrollTop = 0;
+  } catch (e) {
+    $('#derr').textContent = e.message;
+  }
+  $('#duse').disabled = !picked;
+}
+$('#pick').onclick = () => { dlg.showModal(); browse(S.root); };
+$('#dgo').onclick = () => browse($('#dpath').value.trim());
+$('#dhome').onclick = () => browse('~');
+$('#dpath').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); browse(e.target.value.trim()); } });
+$('#duse').onclick = () => {
+  dlg.close();
+  if (!picked) return;
+  S.root = S.focus = picked;
+  S.open = new Set();
+  memo.clear();
+  load();
+};
+
+/* ---------- start ---------- */
+
+(async function start() {
+  setTheme(localStorage.getItem('xtree.theme') === 'dark' ? 'dark' : 'light');
+  setView(['tree', 'treemap', 'icicle'].includes(S.view) ? S.view : 'tree');
+  try {
+    const info = await api('/api/info');
+    S.root = S.focus = info.root;
+    load();
+  } catch (e) {
+    main.replaceChildren(el('div', { class: 'msg err' }, e.message));
+  }
+})();
+</script>
+</body>
+</html>
