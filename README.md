@@ -2,6 +2,15 @@
 
 A collection of small command-line utilities written in Go.
 
+## Install
+
+Install a utility straight from GitHub, without cloning this repository
+(needs Go; the binary lands in `~/go/bin`):
+
+```bash
+go install github.com/vsiva/cli/cmd/xtree@latest
+```
+
 ## Layout
 
 - `cmd/<name>/` holds one utility each.
@@ -13,7 +22,7 @@ Build everything into `bin/`:
 go build -o bin/ ./cmd/...
 ```
 
-Or install onto your PATH (`~/go/bin`):
+Or install every utility from the checkout into `~/go/bin`:
 
 ```bash
 go install ./cmd/...
