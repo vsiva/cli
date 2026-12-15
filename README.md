@@ -87,3 +87,7 @@ Then open http://127.0.0.1:8787. Press Ctrl-C in the terminal to stop it.
 
 The server listens on 127.0.0.1 only and refuses requests addressed to any
 other host name, because it can list any folder you can read.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
